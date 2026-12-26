@@ -447,6 +447,21 @@ function zblogmcp_handle_resources_read($params)
 
 # ========== MCP Tool 实现 ==========
 
+// 和 c_system_event.php 一样按引用传递模型，允许 Core 回调修改待保存的对象。
+function zblogmcp_run_hook($name, &$model)
+{
+    foreach ($GLOBALS['hooks'][$name] as $callback => $signal) {
+        $callback($model);
+    }
+}
+
+function zblogmcp_save_model($model)
+{
+    if ($model->Save() === false) {
+        throw new Exception('保存失败：' . get_class($model));
+    }
+}
+
 /**
  * 工具：获取文章列表
  */
@@ -612,7 +627,6 @@ function zblogmcp_tool_write_article($args)
     }
 
     # 标签
-    $tag_changed = isset($args['tag']);
     if (isset($args['tag'])) {
         $article->Tag = zblogmcp_convert_tag_names_to_id_string($args['tag'], ZC_POST_TYPE_ARTICLE);
     }
@@ -638,15 +652,15 @@ function zblogmcp_tool_write_article($args)
     }
     $article->UpdateTime = time();
 
-    $article->Save();
-    $zbp->AddCache($article);
-
-    # 更新统计
+    zblogmcp_run_hook('Filter_Plugin_PostArticle_Core', $article);
+    FilterPost($article);
     if ($zbp->option['ZC_LARGE_DATA'] == false) {
         CountPost($article, null);
     }
+    zblogmcp_save_model($article);
+    $zbp->AddCache($article);
 
-    if ($tag_changed) {
+    if ($pre_tag !== $article->Tag) {
         zblogmcp_sync_article_tag_counts($pre_tag, $article->Tag, $article->ID);
     }
 
@@ -665,7 +679,9 @@ function zblogmcp_tool_write_article($args)
     $zbp->AddBuildModule('calendar');
     $zbp->AddBuildModule('comments');
     $zbp->AddBuildModule('tags');
+    $zbp->AddBuildModule('authors');
     $zbp->AddBuildModule('archives');
+    zblogmcp_run_hook('Filter_Plugin_PostArticle_Succeed', $article);
     $zbp->BuildModule();
     $zbp->SaveCache();
 
@@ -728,19 +744,14 @@ function zblogmcp_convert_tag_names_to_id_string($tag_names, $post_type = ZC_POS
         $tag->Name = $name;
         $tag->Type = $post_type;
 
-        foreach ($GLOBALS['hooks']['Filter_Plugin_PostTag_Core'] as $fpname => &$fpsignal) {
-            $fpname($tag);
-        }
-
+        zblogmcp_run_hook('Filter_Plugin_PostTag_Core', $tag);
         FilterTag($tag);
         $tag->UpdateTime = time();
-        $tag->Save();
+        zblogmcp_save_model($tag);
         $zbp->AddCache($tag);
         $zbp->AddBuildModule('tags');
 
-        foreach ($GLOBALS['hooks']['Filter_Plugin_PostTag_Succeed'] as $fpname => &$fpsignal) {
-            $fpname($tag);
-        }
+        zblogmcp_run_hook('Filter_Plugin_PostTag_Succeed', $tag);
     }
 
     $tag_string = '';
@@ -981,10 +992,13 @@ function zblogmcp_tool_create_category($args)
     }
 
     $cate->UpdateTime = time();
-    $cate->Save();
+    zblogmcp_run_hook('Filter_Plugin_PostCategory_Core', $cate);
+    FilterCategory($cate);
+    zblogmcp_save_model($cate);
 
     $zbp->LoadCategories();
     $zbp->AddBuildModule('catalog');
+    zblogmcp_run_hook('Filter_Plugin_PostCategory_Succeed', $cate);
     $zbp->BuildModule();
     $zbp->SaveCache();
 
@@ -1096,12 +1110,14 @@ function zblogmcp_tool_save_tag($args)
     if (isset($args['intro'])) {
         $tag->Intro = $args['intro'];
     }
+    zblogmcp_run_hook('Filter_Plugin_PostTag_Core', $tag);
     FilterTag($tag);
     $tag->UpdateTime = time();
     CountTag($tag);
-    $tag->Save();
+    zblogmcp_save_model($tag);
     $zbp->AddCache($tag);
     $zbp->AddBuildModule('tags');
+    zblogmcp_run_hook('Filter_Plugin_PostTag_Succeed', $tag);
     $zbp->BuildModule();
     $zbp->SaveCache();
     return zblogmcp_tool_result(['message' => $id > 0 ? '标签更新成功' : '标签创建成功', 'tag' => zblogmcp_tag_data($tag)]);
@@ -1114,9 +1130,12 @@ function zblogmcp_tool_delete_tag($args)
     if (!$tag || $tag->ID == 0) {
         throw new Exception('标签不存在');
     }
-    $tag->Del();
+    if ($tag->Del() === false) {
+        throw new Exception('标签删除失败');
+    }
     $zbp->DelItemToNavbar('tag', $tag->ID);
     $zbp->AddBuildModule('tags');
+    zblogmcp_run_hook('Filter_Plugin_DelTag_Succeed', $tag);
     $zbp->BuildModule();
     $zbp->SaveCache();
     return zblogmcp_tool_result(['message' => '标签删除成功', 'id' => (int) $tag->ID]);
@@ -1215,9 +1234,10 @@ function zblogmcp_tool_upload_media($args)
     if ($upload->SaveBase64File($data) !== true) {
         throw new Exception('媒体文件保存失败');
     }
-    $upload->Save();
+    zblogmcp_save_model($upload);
     $zbp->AddCache($upload);
     CountMemberArray([$upload->AuthorID], [0, 0, 0, +1]);
+    zblogmcp_run_hook('Filter_Plugin_PostUpload_Succeed', $upload);
     return zblogmcp_tool_result(['message' => '媒体上传成功', 'media' => zblogmcp_media_data($upload)]);
 }
 
@@ -1295,7 +1315,7 @@ function zblogmcp_tool_create_comment($args)
     if (!$post || $post->ID == 0) {
         throw new Exception('文章不存在');
     }
-    $content = trim(FormatString(isset($args['content']) ? $args['content'] : '', '[nohtml]'));
+    $content = trim(isset($args['content']) ? $args['content'] : '');
     if ($content === '') {
         throw new Exception('评论内容不能为空');
     }
@@ -1320,7 +1340,12 @@ function zblogmcp_tool_create_comment($args)
         $comment->ParentID = $parent->ID;
         $comment->RootID = $parent->RootID > 0 ? $parent->RootID : $parent->ID;
     }
-    $comment->Save();
+    zblogmcp_run_hook('Filter_Plugin_PostComment_Core', $comment);
+    FilterComment($comment);
+    if ($comment->IsThrow) {
+        throw new Exception('评论被过滤，未保存');
+    }
+    zblogmcp_save_model($comment);
     $zbp->AddCache($comment);
     if ($comment->IsChecking) {
         CountCommentNums(0, +1);
@@ -1329,6 +1354,9 @@ function zblogmcp_tool_create_comment($args)
         CountCommentNums(+1, 0);
     }
     $zbp->AddBuildModule('comments');
+    if (!$comment->IsChecking) {
+        zblogmcp_run_hook('Filter_Plugin_PostComment_Succeed', $comment);
+    }
     $zbp->BuildModule();
     $zbp->SaveCache();
     return zblogmcp_tool_result(['message' => '评论创建成功', 'comment' => zblogmcp_comment_data($comment)]);
@@ -1344,7 +1372,10 @@ function zblogmcp_tool_review_comment($args)
     $is_checking = !empty($args['is_checking']) ? 1 : 0;
     $original = (int) $comment->IsChecking;
     $comment->IsChecking = $is_checking;
-    $comment->Save();
+    zblogmcp_run_hook('Filter_Plugin_CheckComment_Core', $comment);
+    zblogmcp_save_model($comment);
+    $is_checking = (int) $comment->IsChecking;
+    zblogmcp_run_hook('Filter_Plugin_CheckComment_Succeed', $comment);
     if ($original != $is_checking) {
         if ($is_checking) {
             CountPostArray([$comment->LogID], -1);
@@ -1373,7 +1404,9 @@ function zblogmcp_delete_comment_tree($comment)
         CountPostArray([$comment->LogID], -1);
         CountCommentNums(-1, 0);
     }
-    $comment->Del();
+    if ($comment->Del() === false) {
+        throw new Exception('评论删除失败');
+    }
 }
 
 function zblogmcp_tool_delete_comment($args)
@@ -1385,6 +1418,7 @@ function zblogmcp_tool_delete_comment($args)
     }
     zblogmcp_delete_comment_tree($comment);
     $zbp->AddBuildModule('comments');
+    zblogmcp_run_hook('Filter_Plugin_DelComment_Succeed', $comment);
     $zbp->BuildModule();
     $zbp->SaveCache();
     return zblogmcp_tool_result(['message' => '评论删除成功', 'id' => (int) $comment->ID]);

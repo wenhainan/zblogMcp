@@ -24,7 +24,7 @@ require $blogpath . 'zb_system/admin/admin_header.php';
 require $blogpath . 'zb_system/admin/admin_top.php';
 ?>
 <!-- 原生样式与脚本（本地静态文件，无第三方依赖） -->
-<link rel="stylesheet" href="<?php echo $bloghost; ?>zb_users/plugin/zblogMcp/static/css/admin.css">
+<link rel="stylesheet" href="<?php echo $bloghost; ?>zb_users/plugin/zblogMcp/static/css/admin.css?v=<?php echo filemtime(__DIR__ . '/static/css/admin.css'); ?>">
 <script src="<?php echo $bloghost; ?>zb_users/plugin/zblogMcp/static/js/admin.js"></script>
 <script>
 $(function () {

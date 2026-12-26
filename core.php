@@ -310,8 +310,11 @@ function zblogmcp_page_render($p)
 {
     $html = '<div class="zbm-pager"><span class="zbm-pager__total">共 ' . (int) $p->Count . ' 条</span>';
     foreach ($p->buttons as $page => $href) {
-        $active = ((string) $page === (string) $p->PageNow) ? 'is-active' : '';
-        $html .= '<a class="' . $active . '" href="' . zblogmcp_h($href) . '">' . zblogmcp_h($page) . '</a>';
+        if ((string) $page === (string) $p->PageNow) {
+            $html .= '<span class="is-active" aria-current="page">' . zblogmcp_h($page) . '</span>';
+        } else {
+            $html .= '<a href="' . zblogmcp_h($href) . '">' . zblogmcp_h($page) . '</a>';
+        }
     }
     return $html . '</div>';
 }

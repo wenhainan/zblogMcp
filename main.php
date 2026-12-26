@@ -43,7 +43,7 @@ $csrf_token = $zbp->GetCSRFToken();
                                     <th class="is-center" style="width:80px;">状态</th>
                                     <th style="min-width:80px;">备注</th>
                                     <th class="is-center" style="min-width:110px;">创建时间</th>
-                                    <th class="is-center" style="width:300px;">操作</th>
+                                    <th class="is-center" style="width:380px;">操作</th>
                                 </tr>
                             </thead>
                             <tbody>
@@ -101,15 +101,15 @@ $csrf_token = $zbp->GetCSRFToken();
                                             <td><?php echo zblogmcp_h($row['remark']); ?></td>
                                             <td class="is-center"><?php echo zblogmcp_h(substr((string) $row['create_time'], 0, 16)); ?></td>
                                             <td>
-                                                <div class="zbm-actions">
+                                                <div class="zbm-actions zbm-key-actions">
                                                     <button type="button"
-                                                            class="zbm-btn zbm-btn--primary zbm-btn--plain zbm-btn--sm"
+                                                            class="zbm-btn zbm-btn--primary zbm-btn--sm"
                                                             data-zbm-copy="<?php echo zblogmcp_h($api_key); ?>"
                                                             data-zbm-copy-msg="ApiKey 已复制">
-                                                        <?php echo zblogmcp_icon('copy'); ?><span>复制</span>
+                                                        <?php echo zblogmcp_icon('copy'); ?><span>复制ApiKey</span>
                                                     </button>
                                                     <button type="button"
-                                                            class="zbm-btn zbm-btn--success zbm-btn--plain zbm-btn--sm"
+                                                            class="zbm-btn zbm-btn--config zbm-btn--sm"
                                                             data-zbm-copy="<?php echo zblogmcp_h($client_config); ?>"
                                                             data-zbm-copy-msg="MCP 客户端配置已复制">
                                                         <?php echo zblogmcp_icon('filecode'); ?><span>复制配置</span>
